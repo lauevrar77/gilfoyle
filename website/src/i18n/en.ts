@@ -446,7 +446,7 @@ export const en = {
           },
           {
             name: "preview_upgrade",
-            args: "—",
+            args: "package?",
             effect: "simulate an upgrade, change nothing",
             kind: "read",
           },
@@ -458,7 +458,7 @@ export const en = {
           },
           {
             name: "upgrade_packages",
-            args: "—",
+            args: "package?",
             effect: "apply updates (apt upgrade)",
             kind: "mutate",
           },

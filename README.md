@@ -362,16 +362,18 @@ update of existing packages only.
 |---|---|---|
 | `list_packages` | `name_contains?`, `limit?` | list installed packages and versions (read-only) |
 | `list_updates` | `min_severity?`, `limit?` | list available updates (read-only) |
-| `preview_upgrade` | — | simulate an upgrade and report what it would do (read-only) |
+| `preview_upgrade` | `package?` | simulate an upgrade and report what it would do (read-only) |
 | `refresh_package_cache` | `force?` (default `true`) | refresh the metadata cache, i.e. `apt update` |
-| `upgrade_packages` | — | apply available upgrades, i.e. `apt upgrade` |
+| `upgrade_packages` | `package?` | apply available upgrades, i.e. `apt upgrade` |
 
 Reads (`list_packages`, `list_updates`, `preview_upgrade`) are open. The two mutations are
 **default-deny**: they act only when `[packagekit] allow` names them, and polkit is the
 authority behind them.
 
-`preview_upgrade` and the gate inside `upgrade_packages` use PackageKit's `SIMULATE` flag,
-which PackageKit authorises without polkit and which never changes anything. If the plan
+`preview_upgrade` and `upgrade_packages` take an optional `package`: an exact package name
+restricts the upgrade to that one package, and a name with no available update changes
+nothing. `preview_upgrade` and the gate inside `upgrade_packages` use PackageKit's `SIMULATE`
+flag, which PackageKit authorises without polkit and which never changes anything. If the plan
 would install, remove, obsolete or downgrade a package, `upgrade_packages` refuses unless
 `allow_transitive_changes = true`. Untrusted packages (missing signature, required signing
 key, EULA) are always refused: gilfoyle never answers `InstallSignature` or `AcceptEula`.

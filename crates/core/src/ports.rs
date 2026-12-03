@@ -159,12 +159,14 @@ pub trait PackageAdmin: Send + Sync {
     async fn list_packages(&self, filter: &PackageFilter) -> Result<PackageList, AppError>;
     /// List available updates.
     async fn list_updates(&self, filter: &UpdateFilter) -> Result<UpdateList, AppError>;
-    /// Simulate an upgrade and report what it would do.
-    async fn preview_upgrade(&self) -> Result<UpgradePlan, AppError>;
+    /// Simulate an upgrade and report what it would do, optionally restricted to
+    /// one package by exact name.
+    async fn preview_upgrade(&self, package: Option<&str>) -> Result<UpgradePlan, AppError>;
     /// Refresh the package metadata cache.
     async fn refresh_packages(&self, force: bool) -> Result<RefreshReport, AppError>;
-    /// Apply available upgrades.
-    async fn upgrade_packages(&self) -> Result<UpgradeReport, AppError>;
+    /// Apply available upgrades, optionally restricted to one package by exact
+    /// name.
+    async fn upgrade_packages(&self, package: Option<&str>) -> Result<UpgradeReport, AppError>;
 }
 
 /// Outbound (driven) port: read-only access to Docker containers.

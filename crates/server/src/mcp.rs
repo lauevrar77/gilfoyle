@@ -127,6 +127,15 @@ fn default_true() -> bool {
     true
 }
 
+/// Parameters of `preview_upgrade` and `upgrade_packages`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct UpgradeParams {
+    /// Restrict the upgrade to this package, by exact name. Absent upgrades every
+    /// package that has an update; a name with no available update changes nothing.
+    #[serde(default)]
+    package: Option<String>,
+}
+
 /// Parameters of `list_containers`.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct ListContainersParams {
@@ -398,12 +407,15 @@ impl GilfoyleServer {
 
     /// Preview an upgrade without applying it.
     #[tool(
-        description = "Preview what upgrading would do, without applying it",
+        description = "Preview what upgrading would do, without applying it (optionally restricted to one package by exact name)",
         annotations(read_only_hint = true)
     )]
-    async fn preview_upgrade(&self) -> Result<Json<UpgradePlan>, String> {
+    async fn preview_upgrade(
+        &self,
+        Parameters(params): Parameters<UpgradeParams>,
+    ) -> Result<Json<UpgradePlan>, String> {
         self.packages
-            .preview_upgrade()
+            .preview_upgrade(params.package.as_deref())
             .await
             .map(Json)
             .map_err(|error| error.to_string())
@@ -427,12 +439,15 @@ impl GilfoyleServer {
 
     /// Apply available upgrades.
     #[tool(
-        description = "Apply available package upgrades (only when [packagekit] allow includes upgrade)",
+        description = "Apply available package upgrades (only when [packagekit] allow includes upgrade; optionally restricted to one package by exact name)",
         annotations(destructive_hint = true, idempotent_hint = true)
     )]
-    async fn upgrade_packages(&self) -> Result<Json<UpgradeReport>, String> {
+    async fn upgrade_packages(
+        &self,
+        Parameters(params): Parameters<UpgradeParams>,
+    ) -> Result<Json<UpgradeReport>, String> {
         self.packages
-            .upgrade_packages()
+            .upgrade_packages(params.package.as_deref())
             .await
             .map(Json)
             .map_err(|error| error.to_string())

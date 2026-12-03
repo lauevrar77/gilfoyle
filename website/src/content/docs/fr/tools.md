@@ -94,13 +94,15 @@ n'installe ni ne supprime jamais de paquet.
 |---|---|---|
 | `list_packages` | `name_contains?`, `limit?` | lister les paquets installés et versions (lecture) |
 | `list_updates` | `min_severity?`, `limit?` | lister les mises à jour disponibles (lecture) |
-| `preview_upgrade` | — | simuler une mise à niveau et rapporter ce qu'elle ferait (lecture) |
+| `preview_upgrade` | `package?` | simuler une mise à niveau et rapporter ce qu'elle ferait (lecture) |
 | `refresh_package_cache` | `force?` (défaut `true`) | rafraîchir le cache de métadonnées, soit `apt update` |
-| `upgrade_packages` | — | appliquer les mises à jour, soit `apt upgrade` |
+| `upgrade_packages` | `package?` | appliquer les mises à jour, soit `apt upgrade` |
 
-`preview_upgrade` et le garde-fou interne à `upgrade_packages` utilisent le drapeau
-`SIMULATE` de PackageKit, qui ne change jamais rien. Si le plan devait installer, supprimer,
-rendre obsolète ou rétrograder un paquet, `upgrade_packages` refuse sauf si
+`preview_upgrade` et `upgrade_packages` prennent un `package` optionnel : un nom exact de
+paquet restreint la mise à niveau à ce seul paquet, et un nom sans mise à jour disponible ne
+change rien. `preview_upgrade` et le garde-fou interne à `upgrade_packages` utilisent le
+drapeau `SIMULATE` de PackageKit, qui ne change jamais rien. Si le plan devait installer,
+supprimer, rendre obsolète ou rétrograder un paquet, `upgrade_packages` refuse sauf si
 `allow_transitive_changes = true`. Les paquets non fiables sont toujours refusés.
 
 ## Via le client

@@ -180,7 +180,9 @@ impl SystemdAdmin for SystemdService {
 /// Reads pass straight through. Mutations are checked against the allowlist,
 /// and an upgrade is first simulated: if the plan would install, remove,
 /// obsolete or downgrade a package, it is refused unless the operator has
-/// explicitly opted in. All of this is pure logic, testable with a fake port.
+/// explicitly opted in. An upgrade may be restricted to one package by exact
+/// name; a name with no available update is a no-op. All of this is pure logic,
+/// testable with a fake port.
 pub struct PackageService {
     manager: Arc<dyn PackageManager>,
     allowlist: PackageAllowlist,
@@ -202,12 +204,14 @@ impl PackageService {
         }
     }
 
-    /// The package ids of every available update.
-    async fn update_ids(&self) -> Result<Vec<String>, PackageError> {
+    /// The package ids of the available updates, optionally restricted to one
+    /// package by exact name.
+    async fn select_update_ids(&self, package: Option<&str>) -> Result<Vec<String>, PackageError> {
         let updates = self.manager.check_updates(&UpdateFilter::default()).await?;
         Ok(updates
             .updates
             .into_iter()
+            .filter(|update| package.is_none_or(|name| update.name == name))
             .map(|update| update.id)
             .collect())
     }
@@ -223,8 +227,8 @@ impl PackageAdmin for PackageService {
         Ok(self.manager.check_updates(filter).await?)
     }
 
-    async fn preview_upgrade(&self) -> Result<UpgradePlan, AppError> {
-        let ids = self.update_ids().await?;
+    async fn preview_upgrade(&self, package: Option<&str>) -> Result<UpgradePlan, AppError> {
+        let ids = self.select_update_ids(package).await?;
         if ids.is_empty() {
             return Ok(UpgradePlan::empty());
         }
@@ -236,9 +240,9 @@ impl PackageAdmin for PackageService {
         Ok(self.manager.refresh(force).await?)
     }
 
-    async fn upgrade_packages(&self) -> Result<UpgradeReport, AppError> {
+    async fn upgrade_packages(&self, package: Option<&str>) -> Result<UpgradeReport, AppError> {
         self.allowlist.ensure_allowed(PackageOperation::Upgrade)?;
-        let ids = self.update_ids().await?;
+        let ids = self.select_update_ids(package).await?;
         if ids.is_empty() {
             return Ok(UpgradeReport::nothing_to_do());
         }

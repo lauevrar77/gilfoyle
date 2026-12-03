@@ -767,6 +767,7 @@ struct FakeManager {
     updates: Vec<Update>,
     plan: UpgradePlan,
     calls: Mutex<Vec<String>>,
+    planned_ids: Mutex<Vec<String>>,
 }
 
 impl FakeManager {
@@ -786,8 +787,9 @@ impl PackageManager for FakeManager {
         Ok(filter.apply(self.updates.clone()))
     }
 
-    async fn plan(&self, _package_ids: &[String]) -> Result<UpgradePlan, PackageError> {
+    async fn plan(&self, package_ids: &[String]) -> Result<UpgradePlan, PackageError> {
         self.record("plan");
+        *self.planned_ids.lock().unwrap() = package_ids.to_vec();
         Ok(self.plan.clone())
     }
 
@@ -853,7 +855,7 @@ async fn upgrade_requires_the_allowlist() {
     let manager = Arc::new(FakeManager::default());
     let denied = service(manager, &[PackageOperation::Refresh], false);
     assert_eq!(
-        denied.upgrade_packages().await.unwrap_err(),
+        denied.upgrade_packages(None).await.unwrap_err(),
         AppError::PackageOperationNotAllowed("upgrade".to_string())
     );
 }
@@ -862,7 +864,7 @@ async fn upgrade_requires_the_allowlist() {
 async fn upgrade_with_nothing_available_is_a_no_op() {
     let manager = Arc::new(FakeManager::default());
     let svc = service(manager.clone(), &[PackageOperation::Upgrade], false);
-    let report = svc.upgrade_packages().await.unwrap();
+    let report = svc.upgrade_packages(None).await.unwrap();
     assert!(report.success);
     assert_eq!(manager.calls.lock().unwrap().clone(), vec!["check_updates"]);
 }
@@ -875,10 +877,10 @@ async fn upgrade_refuses_a_transitive_plan_by_default() {
             would_install: 1,
             ..UpgradePlan::empty()
         },
-        calls: Mutex::new(Vec::new()),
+        ..Default::default()
     });
     let svc = service(manager.clone(), &[PackageOperation::Upgrade], false);
-    let error = svc.upgrade_packages().await.unwrap_err();
+    let error = svc.upgrade_packages(None).await.unwrap_err();
     assert!(matches!(
         error,
         AppError::Package(PackageError::TransitiveRefused { install: 1, .. })
@@ -897,10 +899,10 @@ async fn upgrade_allows_a_transitive_plan_when_opted_in() {
             would_install: 1,
             ..UpgradePlan::empty()
         },
-        calls: Mutex::new(Vec::new()),
+        ..Default::default()
     });
     let svc = service(manager.clone(), &[PackageOperation::Upgrade], true);
-    assert!(svc.upgrade_packages().await.unwrap().success);
+    assert!(svc.upgrade_packages(None).await.unwrap().success);
     assert_eq!(
         manager.calls.lock().unwrap().clone(),
         vec!["check_updates", "plan", "apply"]
@@ -912,10 +914,14 @@ async fn upgrade_applies_a_clean_plan() {
     let manager = Arc::new(FakeManager {
         updates: vec![update("openssl")],
         plan: UpgradePlan::empty(),
-        calls: Mutex::new(Vec::new()),
+        ..Default::default()
     });
     let svc = service(manager.clone(), &[PackageOperation::Upgrade], false);
-    assert!(svc.upgrade_packages().await.unwrap().success);
+    assert!(svc.upgrade_packages(None).await.unwrap().success);
+    assert_eq!(
+        manager.planned_ids.lock().unwrap().clone(),
+        vec!["openssl;1;amd64;d;".to_string()]
+    );
     assert_eq!(
         manager.calls.lock().unwrap().clone(),
         vec!["check_updates", "plan", "apply"]
@@ -923,10 +929,42 @@ async fn upgrade_applies_a_clean_plan() {
 }
 
 #[tokio::test]
+async fn upgrade_one_package_filters_to_that_id() {
+    let manager = Arc::new(FakeManager {
+        updates: vec![update("openssl"), update("curl")],
+        plan: UpgradePlan::empty(),
+        ..Default::default()
+    });
+    let svc = service(manager.clone(), &[PackageOperation::Upgrade], false);
+    assert!(svc.upgrade_packages(Some("openssl")).await.unwrap().success);
+    assert_eq!(
+        manager.planned_ids.lock().unwrap().clone(),
+        vec!["openssl;1;amd64;d;".to_string()]
+    );
+    assert_eq!(
+        manager.calls.lock().unwrap().clone(),
+        vec!["check_updates", "plan", "apply"]
+    );
+}
+
+#[tokio::test]
+async fn upgrade_one_package_without_an_update_is_a_no_op() {
+    let manager = Arc::new(FakeManager {
+        updates: vec![update("curl")],
+        plan: UpgradePlan::empty(),
+        ..Default::default()
+    });
+    let svc = service(manager.clone(), &[PackageOperation::Upgrade], false);
+    let report = svc.upgrade_packages(Some("openssl")).await.unwrap();
+    assert!(report.success);
+    assert_eq!(manager.calls.lock().unwrap().clone(), vec!["check_updates"]);
+}
+
+#[tokio::test]
 async fn preview_is_open_and_empty_when_nothing_is_available() {
     let manager = Arc::new(FakeManager::default());
     let svc = service(manager.clone(), &[], false);
-    let plan = svc.preview_upgrade().await.unwrap();
+    let plan = svc.preview_upgrade(None).await.unwrap();
     assert_eq!(plan.total, 0);
     assert_eq!(manager.calls.lock().unwrap().clone(), vec!["check_updates"]);
 }
@@ -936,10 +974,37 @@ async fn preview_plans_when_updates_exist() {
     let manager = Arc::new(FakeManager {
         updates: vec![update("openssl")],
         plan: UpgradePlan::empty(),
-        calls: Mutex::new(Vec::new()),
+        ..Default::default()
     });
     let svc = service(manager, &[], false);
-    assert_eq!(svc.preview_upgrade().await.unwrap().total, 0);
+    assert_eq!(svc.preview_upgrade(None).await.unwrap().total, 0);
+}
+
+#[tokio::test]
+async fn preview_one_package_filters_to_that_id() {
+    let manager = Arc::new(FakeManager {
+        updates: vec![update("openssl"), update("curl")],
+        plan: UpgradePlan::empty(),
+        ..Default::default()
+    });
+    let svc = service(manager.clone(), &[], false);
+    assert_eq!(svc.preview_upgrade(Some("curl")).await.unwrap().total, 0);
+    assert_eq!(
+        manager.planned_ids.lock().unwrap().clone(),
+        vec!["curl;1;amd64;d;".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn preview_one_package_without_an_update_is_a_no_op() {
+    let manager = Arc::new(FakeManager {
+        updates: vec![update("curl")],
+        plan: UpgradePlan::empty(),
+        ..Default::default()
+    });
+    let svc = service(manager.clone(), &[], false);
+    assert_eq!(svc.preview_upgrade(Some("openssl")).await.unwrap().total, 0);
+    assert_eq!(manager.calls.lock().unwrap().clone(), vec!["check_updates"]);
 }
 
 #[tokio::test]

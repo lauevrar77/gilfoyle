@@ -448,7 +448,7 @@ export const fr: Dict = {
           },
           {
             name: "preview_upgrade",
-            args: "—",
+            args: "package?",
             effect: "simuler une mise à jour, ne rien changer",
             kind: "read",
           },
@@ -460,7 +460,7 @@ export const fr: Dict = {
           },
           {
             name: "upgrade_packages",
-            args: "—",
+            args: "package?",
             effect: "appliquer les mises à jour (apt upgrade)",
             kind: "mutate",
           },

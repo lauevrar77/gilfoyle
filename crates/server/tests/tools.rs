@@ -1,7 +1,7 @@
 //! Server tool behaviour over MCP, on an in-memory transport.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use gilfoyle_core::{
@@ -111,8 +111,11 @@ impl SystemdAdmin for FakeSystemd {
 }
 
 /// A scriptable stand-in for the package driving port.
-#[derive(Clone)]
-struct FakePackage;
+#[derive(Clone, Default)]
+struct FakePackage {
+    /// The `package` argument of every upgrade call, in order.
+    requested: Arc<Mutex<Vec<Option<String>>>>,
+}
 
 #[async_trait]
 impl PackageAdmin for FakePackage {
@@ -129,7 +132,11 @@ impl PackageAdmin for FakePackage {
         Ok(filter.apply(Vec::new()))
     }
 
-    async fn preview_upgrade(&self) -> Result<UpgradePlan, AppError> {
+    async fn preview_upgrade(&self, package: Option<&str>) -> Result<UpgradePlan, AppError> {
+        self.requested
+            .lock()
+            .unwrap()
+            .push(package.map(str::to_string));
         Ok(UpgradePlan::empty())
     }
 
@@ -146,7 +153,11 @@ impl PackageAdmin for FakePackage {
         })
     }
 
-    async fn upgrade_packages(&self) -> Result<UpgradeReport, AppError> {
+    async fn upgrade_packages(&self, package: Option<&str>) -> Result<UpgradeReport, AppError> {
+        self.requested
+            .lock()
+            .unwrap()
+            .push(package.map(str::to_string));
         Ok(UpgradeReport::nothing_to_do())
     }
 }
@@ -268,6 +279,15 @@ async fn serve(
     docker: FakeDocker,
     enabled: Option<BTreeSet<String>>,
 ) -> RunningService<RoleClient, TestClient> {
+    serve_with_packages(Arc::new(FakePackage::default()), systemd, docker, enabled).await
+}
+
+async fn serve_with_packages(
+    packages: Arc<FakePackage>,
+    systemd: FakeSystemd,
+    docker: FakeDocker,
+    enabled: Option<BTreeSet<String>>,
+) -> RunningService<RoleClient, TestClient> {
     let admin: Arc<dyn SystemAdmin> = Arc::new(SystemService::new(FixedSource(3661.0)));
     let host: Arc<dyn HostAdmin> = Arc::new(FakeHost);
     let disk: Arc<dyn DiskAdmin> = Arc::new(FakeDisk);
@@ -280,7 +300,7 @@ async fn serve(
         reboot,
         paths,
         Arc::new(systemd),
-        Arc::new(FakePackage),
+        packages,
         Arc::new(docker),
         enabled,
     );
@@ -589,6 +609,34 @@ async fn previews_refreshes_and_upgrades_packages() {
         .await
         .unwrap();
     assert_eq!(upgraded.structured_content.unwrap()["success"], true);
+}
+
+#[tokio::test]
+async fn previews_and_upgrades_a_single_package_by_name() {
+    let packages = Arc::new(FakePackage::default());
+    let client = serve_with_packages(
+        Arc::clone(&packages),
+        FakeSystemd::default(),
+        FakeDocker::default(),
+        None,
+    )
+    .await;
+
+    client
+        .peer()
+        .call_tool(call("preview_upgrade", json!({ "package": "nginx" })))
+        .await
+        .unwrap();
+    client
+        .peer()
+        .call_tool(call("upgrade_packages", json!({ "package": "nginx" })))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        packages.requested.lock().unwrap().clone(),
+        vec![Some("nginx".to_string()), Some("nginx".to_string())]
+    );
 }
 
 #[tokio::test]
